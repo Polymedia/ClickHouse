@@ -1,0 +1,76 @@
+##########
+###
+### ClickHouse Keeper на Astra Linux 1.8.7, срез hotfix 78. Бинарь — сборка этого форка
+### (26.11.13.2.visiology), а не tgz packages.clickhouse.com.
+###
+### Контекст сборки — docker/keeper, в него перед сборкой кладутся бинарь `clickhouse` (stripped,
+### исполняемый) из сборки форка и конфиг keeper из исходников:
+###   cp <build>/programs/clickhouse docker/keeper/clickhouse
+###   cp programs/keeper/keeper_config.xml docker/keeper/keeper_config.xml
+###   docker build \
+###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-keeper:26.11.13.2.visiology-astra1.8.7-hf78 \
+###       -f docker/keeper/Dockerfile.astra docker/keeper
+###
+### Раскладка как у апстрима 26.11: полный бинарь /usr/bin/clickhouse, команды keeper — симлинки
+### на него (режим бинарь выбирает по имени, под которым запущен). Бинарь static-pie, от glibc базы
+### не зависит. Привилегии entrypoint.sh сбрасывает через `clickhouse su`, поэтому gosu и su-exec
+### в образе не нужны.
+###
+### Dockerfile — симлинк на этот файл; прежний Dockerfile апстрима (alpine) теперь Dockerfile.alpine,
+### на него же указывает Dockerfile.ubuntu.
+##########
+
+ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf78@sha256:a65c44660a9533faeea56e974bfdbf553a75a367d0463a0b0e57f25c50f1ed5a
+
+# Срез hotfix Astra: образ с репозиторием apt среза, монтируется в каждый RUN с apt
+ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf78@sha256:2b6046735d93e5ca690174edde9ae68a32c90699e860c1a1f14d0da07c47d53f
+# hadolint ignore=DL3006
+FROM ${ASTRA_HOTFIX_REPO} AS astra-hotfix
+
+FROM ${BASE}
+
+ENV LANG=C.UTF-8 \
+    TZ=UTC \
+    CLICKHOUSE_CONFIG=/etc/clickhouse-server/config.xml
+
+RUN --mount=type=bind,from=astra-hotfix,target=/srv/astra-hotfix printf '%s\n' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
+      > /etc/apt/sources.list.d/astra-hotfix.list \
+ && apt-get update \
+    && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /tmp/* \
+ && rm /etc/apt/sources.list.d/astra-hotfix.list \
+ && ln -sf /usr/share/zoneinfo/UTC /etc/localtime \
+ && echo "UTC" > /etc/timezone
+
+# user/group с фиксированными uid/gid 101, как в образах апстрима: от них зависят владельцы томов
+# в rootless-контейнерах.
+ARG DEFAULT_UID="101"
+ARG DEFAULT_GID="101"
+RUN groupadd -r clickhouse --gid="${DEFAULT_GID}" \
+    && useradd -r -g clickhouse --uid="${DEFAULT_UID}" --home-dir=/var/lib/clickhouse --shell=/bin/bash -c "ClickHouse keeper" clickhouse
+
+COPY --chmod=755 clickhouse /usr/bin/clickhouse
+RUN for cmd in clickhouse-keeper clickhouse-keeper-client clickhouse-keeper-converter \
+        clickhouse-extract-from-config; do \
+        ln -s /usr/bin/clickhouse /usr/bin/$cmd; \
+    done
+
+ARG DEFAULT_CONFIG_DIR="/etc/clickhouse-keeper"
+ARG DEFAULT_DATA_DIR="/var/lib/clickhouse-keeper"
+ARG DEFAULT_LOG_DIR="/var/log/clickhouse-keeper"
+COPY keeper_config.xml "${DEFAULT_CONFIG_DIR}/keeper_config.xml"
+COPY --chmod=755 entrypoint.sh /entrypoint.sh
+
+RUN clickhouse-keeper --version \
+    && mkdir -p "${DEFAULT_DATA_DIR}" "${DEFAULT_LOG_DIR}" "${DEFAULT_CONFIG_DIR}" \
+    && chown clickhouse:clickhouse "${DEFAULT_DATA_DIR}" \
+    && chown root:clickhouse "${DEFAULT_LOG_DIR}" \
+    && chmod ugo+Xrw -R "${DEFAULT_DATA_DIR}" "${DEFAULT_LOG_DIR}" "${DEFAULT_CONFIG_DIR}"
+
+# /var/lib/clickhouse is necessary due to the current default configuration for Keeper
+VOLUME "${DEFAULT_DATA_DIR}" /var/lib/clickhouse
+EXPOSE 2181 10181 44444 9181
+
+ENTRYPOINT ["/entrypoint.sh"]

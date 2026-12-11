@@ -17,14 +17,9 @@ if [[ "$(id -u)" = "0" ]]; then
         USER="${CLICKHOUSE_UID:-"$(id -u clickhouse)"}"
         GROUP="${CLICKHOUSE_GID:-"$(id -g clickhouse)"}"
     fi
-    if command -v gosu &> /dev/null; then
-        gosu="gosu $USER:$GROUP"
-    elif command -v su-exec &> /dev/null; then
-        gosu="su-exec $USER:$GROUP"
-    else
-        echo "No gosu/su-exec detected!"
-        exit 1
-    fi
+    # The same as in docker/server/entrypoint.sh: the image has the full clickhouse binary,
+    # so `clickhouse su` drops privileges without gosu/su-exec.
+    gosu="clickhouse su $USER:$GROUP"
 else
     USER="$(id -u)"
     GROUP="$(id -g)"
