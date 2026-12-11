@@ -1,0 +1,70 @@
+##########
+###
+### ClickHouse server на Astra Linux 1.8.7, срез hotfix 78. Бинарь — сборка этого форка
+### (26.11.13.2.visiology), а не пакеты packages.clickhouse.com.
+###
+### Контекст сборки — docker/server, в него перед сборкой кладётся бинарь `clickhouse`
+### (stripped, исполняемый) из сборки форка:
+###   cp <build>/programs/clickhouse docker/server/clickhouse
+###   docker build \
+###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-server:26.11.13.2.visiology-astra1.8.7-hf78 \
+###       -f docker/server/Dockerfile.astra docker/server
+### Бинаря в контексте нет — сборка падает на RUN с `clickhouse install`.
+###
+### Бинарь static-pie: от glibc базы не зависит. `clickhouse install` раскладывает его так же,
+### как пакеты апстрима: симлинки clickhouse-*, /etc/clickhouse-server/{config,users}.xml
+### из конфигов, встроенных в бинарь, каталоги данных и логов.
+###
+### Dockerfile — симлинк на этот файл; Dockerfile.ubuntu, .alpine, .distroless — апстрима, не менялись.
+##########
+
+ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf78@sha256:a65c44660a9533faeea56e974bfdbf553a75a367d0463a0b0e57f25c50f1ed5a
+
+# Срез hotfix Astra: образ с репозиторием apt среза, монтируется в каждый RUN с apt
+ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf78@sha256:2b6046735d93e5ca690174edde9ae68a32c90699e860c1a1f14d0da07c47d53f
+# hadolint ignore=DL3006
+FROM ${ASTRA_HOTFIX_REPO} AS astra-hotfix
+
+FROM ${BASE}
+
+# wget — для ожидания init-сервера в entrypoint.sh, tzdata — для TZ.
+RUN --mount=type=bind,from=astra-hotfix,target=/srv/astra-hotfix printf '%s\n' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
+      > /etc/apt/sources.list.d/astra-hotfix.list \
+ && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
+    && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /tmp/* \
+ && rm /etc/apt/sources.list.d/astra-hotfix.list
+
+# user/group с фиксированными uid/gid 101, как в образах апстрима: от них зависят владельцы томов
+# в rootless-контейнерах.
+RUN groupadd -r clickhouse --gid=101 \
+    && useradd -r -g clickhouse --uid=101 --home-dir=/var/lib/clickhouse --shell=/bin/bash clickhouse
+
+# Бинарь монтируется из контекста, а не копируется: `clickhouse install` сам кладёт его в /usr/bin,
+# и лишнего слоя на 700 МБ нет.
+RUN --mount=type=bind,source=clickhouse,target=/tmp/clickhouse_binary/clickhouse \
+    /tmp/clickhouse_binary/clickhouse install --user "clickhouse" --group "clickhouse" \
+    && rm -rf /tmp/*
+
+# Как в Dockerfile.ubuntu: доступ «others» к каталогам — контейнер могут запустить с произвольным uid
+# (OpenShift).
+RUN clickhouse-local --tmp -q 'SELECT * FROM system.build_options' \
+    && mkdir -p /var/lib/clickhouse /var/log/clickhouse-server /etc/clickhouse-server /etc/clickhouse-client \
+    && chmod ugo+Xrw -R /var/lib/clickhouse /var/log/clickhouse-server /etc/clickhouse-server /etc/clickhouse-client
+
+ENV LANG=C.UTF-8
+ENV TZ=UTC
+
+RUN mkdir /docker-entrypoint-initdb.d
+
+COPY docker_related_config.xml /etc/clickhouse-server/config.d/
+COPY --chmod=755 entrypoint.sh /entrypoint.sh
+
+EXPOSE 9000 8123 9009
+VOLUME /var/lib/clickhouse
+
+ENV CLICKHOUSE_CONFIG=/etc/clickhouse-server/config.xml
+
+ENTRYPOINT ["/entrypoint.sh"]
