@@ -43,10 +43,10 @@ RUN groupadd -r clickhouse --gid=101 \
     && useradd -r -g clickhouse --uid=101 --home-dir=/var/lib/clickhouse --shell=/bin/bash clickhouse
 
 # Бинарь монтируется из контекста, а не копируется: `clickhouse install` сам кладёт его в /usr/bin,
-# и лишнего слоя на 700 МБ нет.
+# и лишнего слоя с бинарём нет. Точку монтирования удалить нельзя, поэтому /tmp чистится без неё.
 RUN --mount=type=bind,source=clickhouse,target=/tmp/clickhouse_binary/clickhouse \
     /tmp/clickhouse_binary/clickhouse install --user "clickhouse" --group "clickhouse" \
-    && rm -rf /tmp/*
+    && find /tmp -mindepth 1 -maxdepth 1 ! -name clickhouse_binary -exec rm -rf {} +
 
 # Как в Dockerfile.ubuntu: доступ «others» к каталогам — контейнер могут запустить с произвольным uid
 # (OpenShift).
