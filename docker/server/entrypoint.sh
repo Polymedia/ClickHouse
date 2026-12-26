@@ -5,11 +5,14 @@ shopt -s nullglob
 
 # ClickHouse 26.6+ is built for x86-64-v3 by default (AVX2, BMI1/2, FMA, F16C, LZCNT, MOVBE). On an older CPU
 # the binary is killed by SIGILL before it prints anything, and the rest of this script would hide it: the
-# container would stop with an empty log or a wrong reason. So run the binary once and explain. The check
-# looks at the binary, not at /proc/cpuinfo: the -noavx2 image has the same script and must start on such CPUs.
+# container would stop with an empty log or a wrong reason. If the CPU has the instructions but the hypervisor hides
+# AVX2 or PCLMULQDQ, the server starts, but JSON functions fail with UNSUPPORTED_ARCHITECTURE or return an empty
+# string: simdjson picks its code by CPUID. So run one JSON query (not --version) and explain. The check looks at the
+# binary, not at /proc/cpuinfo: the -noavx2 image has the same script and must start on such CPUs.
 # Inside a command substitution bash does not print its own "Illegal instruction" line.
-clickhouse_status=$(clickhouse --version >/dev/null 2>&1 || echo $?)
-if [ "$clickhouse_status" = 132 ]; then  # 128 + SIGILL
+# --path: by default clickhouse local writes to $HOME, which for the clickhouse user is the data volume.
+clickhouse_probe=$(clickhouse local --path /tmp/clickhouse-cpu-check -q "SELECT JSONExtractInt('{\"a\": 1}', 'a')" 2>&1 || echo "rc=$?")
+if [[ "$clickhouse_probe" == *rc=132 || "$clickhouse_probe" == *UNSUPPORTED_ARCHITECTURE* ]]; then  # 132 = 128 + SIGILL
     cpu_flags=""
     missing_flags=""
     if [ "$(uname -m)" = x86_64 ]; then
@@ -25,11 +28,11 @@ if [ "$clickhouse_status" = 132 ]; then  # 128 + SIGILL
         done
     fi
     {
-        echo "Образы ClickHouse 26.6+ требуют CPU уровня x86-64-v3 (AVX2, BMI1, BMI2, FMA, F16C, LZCNT, MOVBE), образы -noavx2 — уровня x86-64-v2 с PCLMULQDQ (SSE4.2, SSSE3, POPCNT). Этот процессор не может выполнить бинарь: clickhouse завершён сигналом SIGILL (Illegal instruction)."
+        echo "Образы ClickHouse 26.6+ требуют CPU уровня x86-64-v3 (AVX2, BMI1, BMI2, FMA, F16C, LZCNT, MOVBE) с PCLMULQDQ, образы -noavx2 — уровня x86-64-v2 с PCLMULQDQ (SSE4.2, SSSE3, POPCNT). Этот процессор не подходит: нужных инструкций нет или их скрыл гипервизор."
         if [ -n "$missing_flags" ]; then
             echo "Не хватает флагов CPU (/proc/cpuinfo):$missing_flags"
         fi
-        echo "Для VM: смените тип CPU на host или x86-64-v3."
+        echo "Для VM: смените тип CPU на host либо на модель Haswell, EPYC или новее. Тип x86-64-v3 в Proxmox не подходит: он не передаёт PCLMULQDQ."
         echo "Если нет возможности, а CPU не ниже x86-64-v2 с PCLMULQDQ, используйте образы -noavx2: допишите -noavx2 в конец тегов ClickHouse — CLICKHOUSE_TAG и CLICKHOUSE_KEEPER_TAG в visiology3-tags.env (Swarm) или тег образа clickhouse-server в values чарта (Kubernetes)."
     } >&2
     exit 1
