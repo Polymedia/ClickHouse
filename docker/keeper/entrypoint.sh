@@ -28,12 +28,13 @@ if [[ "$clickhouse_probe" == *rc=132 || "$clickhouse_probe" == *UNSUPPORTED_ARCH
         done
     fi
     {
-        echo "Образы ClickHouse 26.6+ требуют CPU уровня x86-64-v3 (AVX2, BMI1, BMI2, FMA, F16C, LZCNT, MOVBE) с PCLMULQDQ, образы -noavx2 — уровня x86-64-v2 с PCLMULQDQ (SSE4.2, SSSE3, POPCNT). Этот процессор не подходит: нужных инструкций нет или их скрыл гипервизор."
+        echo "Процессор этого сервера не подходит для ClickHouse: нужных инструкций (AVX2, PCLMULQDQ) нет или их скрыл гипервизор."
         if [ -n "$missing_flags" ]; then
             echo "Не хватает флагов CPU (/proc/cpuinfo):$missing_flags"
         fi
-        echo "Для VM: смените тип CPU на host либо на модель Haswell, EPYC или новее. Тип x86-64-v3 в Proxmox не подходит: он не передаёт PCLMULQDQ."
-        echo "Если нет возможности, а CPU не ниже x86-64-v2 с PCLMULQDQ, используйте образы -noavx2: допишите -noavx2 в конец тегов ClickHouse — CLICKHOUSE_TAG и CLICKHOUSE_KEEPER_TAG в visiology3-tags.env (Swarm) или тег образа clickhouse-server в values чарта (Kubernetes)."
+        echo "Обратитесь в техподдержку Visiology и укажите, что новый образ ClickHouse не запускается из-за отсутствия AVX2."
+        echo "Приложите это сообщение и вывод команды lscpu с сервера (в Kubernetes — с узла), на котором запускался контейнер."
+        echo "Если это ВМ, администратор виртуализации может передать ей все инструкции процессора хоста: в Proxmox — тип CPU host."
     } >&2
     exit 1
 fi
