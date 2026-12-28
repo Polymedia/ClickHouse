@@ -1,6 +1,6 @@
 ##########
 ###
-### ClickHouse Keeper на Astra Linux 1.8.7, срез hotfix 78. Бинарь — сборка этого форка
+### ClickHouse Keeper на Astra Linux 1.8.7, срез hotfix 85. Бинарь — сборка этого форка
 ### (26.11.13.2.visiology), а не tgz packages.clickhouse.com.
 ###
 ### Контекст сборки — docker/keeper, в него перед сборкой кладутся бинарь `clickhouse` (stripped,
@@ -8,12 +8,12 @@
 ###   cp <build>/programs/clickhouse-stripped docker/keeper/clickhouse
 ###   cp programs/keeper/keeper_config.xml docker/keeper/keeper_config.xml
 ###   docker build \
-###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-keeper:26.11.13.2.visiology-astra1.8.7-hf78 \
+###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-keeper:26.11.13.2.visiology-astra1.8.7-hf85 \
 ###       -f docker/keeper/Dockerfile.astra docker/keeper
 ###
 ### Вариант -noavx2 — для процессоров ниже x86-64-v3 (без AVX2), но не ниже x86-64-v2 с PCLMULQDQ: тот же
 ### Dockerfile и бинарь -noavx2, что у server (см. шапку docker/server/Dockerfile.astra), тег — с суффиксом
-### -noavx2 в конце: …/clickhouse-keeper:26.11.13.2.visiology-astra1.8.7-hf78-noavx2. Уровень бинаря:
+### -noavx2 в конце: …/clickhouse-keeper:26.11.13.2.visiology-astra1.8.7-hf85-noavx2. Уровень бинаря:
 ### clickhouse local -q "SELECT value FROM system.build_options WHERE name = 'CXX_FLAGS'" — у -noavx2
 ### -march=x86-64-v2.
 ###
@@ -26,10 +26,10 @@
 ### на него же указывает Dockerfile.ubuntu.
 ##########
 
-ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf78@sha256:a65c44660a9533faeea56e974bfdbf553a75a367d0463a0b0e57f25c50f1ed5a
+ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf85@sha256:085f51ab2702aa6f84f1566f696bb815682c0f098e64d3ce3e84d81124803497
 
 # Срез hotfix Astra: образ с репозиторием apt среза, монтируется в каждый RUN с apt
-ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf78@sha256:2b6046735d93e5ca690174edde9ae68a32c90699e860c1a1f14d0da07c47d53f
+ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf85@sha256:366056d68cecb31f9272c2a749f4719353ea44a5d119d9f768594b80aeeb337d
 # hadolint ignore=DL3006
 FROM ${ASTRA_HOTFIX_REPO} AS astra-hotfix
 
@@ -40,8 +40,8 @@ ENV LANG=C.UTF-8 \
     CLICKHOUSE_CONFIG=/etc/clickhouse-server/config.xml
 
 RUN --mount=type=bind,from=astra-hotfix,target=/srv/astra-hotfix printf '%s\n' \
-      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
-      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/85/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/85/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
       > /etc/apt/sources.list.d/astra-hotfix.list \
  && apt-get update \
     && apt-get install -y --no-install-recommends tzdata \

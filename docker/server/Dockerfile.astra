@@ -1,20 +1,20 @@
 ##########
 ###
-### ClickHouse server на Astra Linux 1.8.7, срез hotfix 78. Бинарь — сборка этого форка
+### ClickHouse server на Astra Linux 1.8.7, срез hotfix 85. Бинарь — сборка этого форка
 ### (26.11.13.2.visiology), а не пакеты packages.clickhouse.com.
 ###
 ### Контекст сборки — docker/server, в него перед сборкой кладётся бинарь `clickhouse`
 ### (stripped, исполняемый) из сборки форка:
 ###   cp <build>/programs/clickhouse-stripped docker/server/clickhouse
 ###   docker build \
-###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-server:26.11.13.2.visiology-astra1.8.7-hf78 \
+###       -t cr.yandex/crpe1mi33uplrq7coc9d/visiology/derived/astralinux/clickhouse-server:26.11.13.2.visiology-astra1.8.7-hf85 \
 ###       -f docker/server/Dockerfile.astra docker/server
 ### Бинаря в контексте нет — сборка падает на RUN с `clickhouse install`.
 ###
 ### Вариант -noavx2 — для процессоров ниже x86-64-v3 (без AVX2), но не ниже x86-64-v2 с PCLMULQDQ
 ### (SSE4.2, SSSE3, POPCNT): тот же Dockerfile, другие бинарь и тег. Бинарь собирается теми же флагами плюс
 ### -DX86_ARCH_LEVEL=2 — те же инструкции требовал ClickHouse 25.8; тег — с суффиксом -noavx2 в конце:
-### …/clickhouse-server:26.11.13.2.visiology-astra1.8.7-hf78-noavx2. Уровень бинаря виден в выводе
+### …/clickhouse-server:26.11.13.2.visiology-astra1.8.7-hf85-noavx2. Уровень бинаря виден в выводе
 ### system.build_options при сборке: в CXX_FLAGS обычной сборки -march=x86-64-v3, у -noavx2 — -march=x86-64-v2.
 ### entrypoint.sh у вариантов общий: на CPU, где бинарь не выполняется, он завершается с понятным сообщением.
 ###
@@ -25,10 +25,10 @@
 ### Dockerfile — симлинк на этот файл; Dockerfile.ubuntu, .alpine, .distroless — апстрима, не менялись.
 ##########
 
-ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf78@sha256:a65c44660a9533faeea56e974bfdbf553a75a367d0463a0b0e57f25c50f1ed5a
+ARG BASE=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/ubi18:1.8.7-mg16.7.0-hf85@sha256:085f51ab2702aa6f84f1566f696bb815682c0f098e64d3ce3e84d81124803497
 
 # Срез hotfix Astra: образ с репозиторием apt среза, монтируется в каждый RUN с apt
-ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf78@sha256:2b6046735d93e5ca690174edde9ae68a32c90699e860c1a1f14d0da07c47d53f
+ARG ASTRA_HOTFIX_REPO=cr.yandex/crpe1mi33uplrq7coc9d/visiology/base-images/custom/rus/astralinux/18/hotfix/repo:1.8.7-hf85@sha256:366056d68cecb31f9272c2a749f4719353ea44a5d119d9f768594b80aeeb337d
 # hadolint ignore=DL3006
 FROM ${ASTRA_HOTFIX_REPO} AS astra-hotfix
 
@@ -36,8 +36,8 @@ FROM ${BASE}
 
 # wget — для ожидания init-сервера в entrypoint.sh, tzdata — для TZ.
 RUN --mount=type=bind,from=astra-hotfix,target=/srv/astra-hotfix printf '%s\n' \
-      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
-      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/78/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/85/ 1.8_x86-64-hotfix-main main contrib non-free non-free-firmware' \
+      'deb file:/srv/astra-hotfix/1.8.7/hotfixes/85/ 1.8_x86-64-hotfix-extended main contrib non-free non-free-firmware' \
       > /etc/apt/sources.list.d/astra-hotfix.list \
  && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
