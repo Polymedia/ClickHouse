@@ -3,6 +3,42 @@
 set -eo pipefail
 shopt -s nullglob
 
+# ClickHouse 26.6+ is built for x86-64-v3 by default (AVX2, BMI1/2, FMA, F16C, LZCNT, MOVBE). On an older CPU
+# the binary is killed by SIGILL before it prints anything, and the rest of this script would hide it: the
+# container would stop with an empty log or a wrong reason. If the CPU has the instructions but the hypervisor hides
+# AVX2 or PCLMULQDQ, the server starts, but JSON functions fail with UNSUPPORTED_ARCHITECTURE or return an empty
+# string: simdjson picks its code by CPUID. So run one JSON query (not --version) and explain. The check looks at the
+# binary, not at /proc/cpuinfo: the -noavx2 image has the same script and must start on such CPUs.
+# Inside a command substitution bash does not print its own "Illegal instruction" line.
+# --path: by default clickhouse local writes to $HOME, which for the clickhouse user is the data volume.
+clickhouse_probe=$(clickhouse local --path /tmp/clickhouse-cpu-check -q "SELECT JSONExtractInt('{\"a\": 1}', 'a')" 2>&1 || echo "rc=$?")
+if [[ "$clickhouse_probe" == *rc=132 || "$clickhouse_probe" == *UNSUPPORTED_ARCHITECTURE* ]]; then  # 132 = 128 + SIGILL
+    cpu_flags=""
+    missing_flags=""
+    if [ "$(uname -m)" = x86_64 ]; then
+        cpu_flags=$(grep -m1 '^flags' /proc/cpuinfo | cut -d: -f2 || true)
+    fi
+    # No flags line (an emulator shows the cpuinfo of its host): list nothing rather than every flag.
+    if [ -n "$cpu_flags" ]; then
+        for flag in pni ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm pclmulqdq avx avx2 bmi1 bmi2 fma f16c abm movbe; do
+            case " $cpu_flags " in
+                *" $flag "*) ;;
+                *) missing_flags="$missing_flags $flag" ;;
+            esac
+        done
+    fi
+    {
+        echo "Процессор этого сервера не подходит для ClickHouse: нужных инструкций (AVX2, PCLMULQDQ) нет или их скрыл гипервизор."
+        if [ -n "$missing_flags" ]; then
+            echo "Не хватает флагов CPU (/proc/cpuinfo):$missing_flags"
+        fi
+        echo "Обратитесь в техподдержку Visiology и укажите, что новый образ ClickHouse не запускается из-за отсутствия AVX2."
+        echo "Приложите это сообщение и вывод команды lscpu с сервера (в Kubernetes — с узла), на котором запускался контейнер."
+        echo "Если это ВМ, администратор виртуализации может передать ей все инструкции процессора хоста: в Proxmox — тип CPU host."
+    } >&2
+    exit 1
+fi
+
 DO_CHOWN=1
 if [[ "${CLICKHOUSE_RUN_AS_ROOT:=0}" = "1" || "${CLICKHOUSE_DO_NOT_CHOWN:-0}" = "1" ]]; then
     DO_CHOWN=0
